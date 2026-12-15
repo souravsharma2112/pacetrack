@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import Svg, { Path, Circle } from 'react-native-svg';
+import { Coordinate } from '@/types/workout';
 
 interface ActivityCardProps {
   date?: string;
@@ -14,8 +15,66 @@ interface ActivityCardProps {
   distance?: string;
   duration?: string;
   pace?: string;
+  routePoints?: Coordinate[];
   onPress?: () => void;
+  onLongPress?: () => void;
 }
+
+const DEFAULT_PATH = 'M5 29 L12 25 L16 14 L25 17 L30 7 L38 11';
+
+const buildThumbnailSvg = (
+  coordinates?: Coordinate[]
+): { path: string; start: { x: number; y: number }; end: { x: number; y: number } } => {
+  if (!coordinates || coordinates.length < 2) {
+    return {
+      path: DEFAULT_PATH,
+      start: { x: 5, y: 29 },
+      end: { x: 38, y: 11 },
+    };
+  }
+
+  const width = 44;
+  const height = 40;
+  const padding = 6;
+  const refLat = coordinates[0].latitude;
+  const lngFactor = Math.cos((refLat * Math.PI) / 180) || 1;
+
+  const raw = coordinates.map(pt => ({
+    x: pt.longitude * lngFactor,
+    y: pt.latitude,
+  }));
+
+  const xs = raw.map(p => p.x);
+  const ys = raw.map(p => p.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+
+  const rangeX = maxX - minX || 0.00001;
+  const rangeY = maxY - minY || 0.00001;
+  const scale = Math.min(
+    (width - padding * 2) / rangeX,
+    (height - padding * 2) / rangeY
+  );
+  const offsetX = (width - rangeX * scale) / 2;
+  const offsetY = (height - rangeY * scale) / 2;
+
+  const pts = raw.map(p => ({
+    x: Number((offsetX + (p.x - minX) * scale).toFixed(1)),
+    y: Number((offsetY + (maxY - p.y) * scale).toFixed(1)),
+  }));
+
+  const path = pts
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+    .join(' ');
+
+  return {
+    path,
+    start: pts[0],
+    end: pts[pts.length - 1],
+  };
+};
 
 const ActivityCard = ({
   date = 'Oct 15',
@@ -23,26 +82,31 @@ const ActivityCard = ({
   distance = '5.20 km',
   duration = '28:12 min',
   pace = '5:25 /km',
+  routePoints,
   onPress,
+  onLongPress,
 }: ActivityCardProps) => {
+  const thumbnail = useMemo(() => buildThumbnailSvg(routePoints), [routePoints]);
+
   return (
     <TouchableOpacity
       activeOpacity={0.8}
       onPress={onPress}
+      onLongPress={onLongPress}
       style={styles.card}
     >
       {/* Route Thumbnail */}
       <View style={styles.routeBox}>
         <Svg width="44" height="40" viewBox="0 0 44 40">
           <Path
-            d="M5 29 L12 25 L16 14 L25 17 L30 7 L38 11"
+            d={thumbnail.path}
             stroke="#315D8E"
             strokeWidth={1.5}
             fill="none"
           />
 
           <Path
-            d="M5 29 L12 25 L16 14 L25 17 L30 7 L38 11"
+            d={thumbnail.path}
             stroke="#48B8FF"
             strokeWidth={1.8}
             strokeLinecap="round"
@@ -50,9 +114,8 @@ const ActivityCard = ({
             fill="none"
           />
 
-          <Circle cx="5" cy="29" r="3" fill="#48B8FF" />
-          <Circle cx="38" cy="11" r="3" fill="#54E0B5" />
-          <Circle cx="25" cy="17" r="2" fill="#7B9FFF" />
+          <Circle cx={thumbnail.start.x} cy={thumbnail.start.y} r="3" fill="#48B8FF" />
+          <Circle cx={thumbnail.end.x} cy={thumbnail.end.y} r="3" fill="#54E0B5" />
         </Svg>
       </View>
 
@@ -63,11 +126,7 @@ const ActivityCard = ({
             {date} • {activity}
           </Text>
 
-          <Icon
-            name="chevron-right"
-            size={19}
-            color="#7F899B"
-          />
+          <Icon name="chevron-right" size={19} color="#7F899B" />
         </View>
 
         <View style={styles.statsRow}>

@@ -1,35 +1,94 @@
 /* eslint-disable react-native/no-inline-styles */
-import { StatusBar, useColorScheme } from 'react-native';
+import React, { useState } from 'react';
+import {
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+  useColorScheme,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { COLOR } from '@/theme/color';
 import LinearGradient from 'react-native-linear-gradient';
-import RootStack from '@/navigation/RootStack';
 import { NavigationContainer } from '@react-navigation/native';
+import { Provider } from 'react-redux';
+
+import { COLOR } from '@/theme/color';
+import RootStack from '@/navigation/RootStack';
+import { store } from '@/store';
+import { useAppBootstrap } from '@/hooks';
+import GlobalModal from '@/components/common/GlobalModal';
+import SplashScreen from '@/screens/splash/SplashScreen';
+
+const AppContent = () => {
+  const { isReady, bootstrapError } = useAppBootstrap();
+  const [splashDone, setSplashDone] = useState(false);
+
+  return (
+    <View style={styles.root}>
+      {isReady ? (
+        <>
+          {bootstrapError ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorBannerText}>{bootstrapError}</Text>
+            </View>
+          ) : null}
+          <NavigationContainer>
+            <RootStack />
+          </NavigationContainer>
+          <GlobalModal />
+        </>
+      ) : null}
+
+      {!splashDone ? (
+        <SplashScreen
+          isAppReady={isReady}
+          onFinish={() => setSplashDone(true)}
+        />
+      ) : null}
+    </View>
+  );
+};
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
 
   return (
-    <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <LinearGradient
-        colors={COLOR.backgroundGradient}
-        locations={[0, 0.5, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0, y: 1 }}
-        style={{ flex: 1 }}
-      >
-        <SafeAreaView
+    <Provider store={store}>
+      <SafeAreaProvider>
+        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+        <LinearGradient
+          colors={COLOR.backgroundGradient}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
           style={{ flex: 1 }}
-          edges={['top', 'bottom', 'left', 'right']}
         >
-         <NavigationContainer>  
-          <RootStack />
-         </NavigationContainer>
-        </SafeAreaView>
-      </LinearGradient>
-    </SafeAreaProvider>
+          <SafeAreaView
+            style={{ flex: 1 }}
+            edges={['top', 'bottom', 'left', 'right']}
+          >
+            <AppContent />
+          </SafeAreaView>
+        </LinearGradient>
+      </SafeAreaProvider>
+    </Provider>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  errorBanner: {
+    backgroundColor: 'rgba(255, 59, 48, 0.18)',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  errorBannerText: {
+    color: '#FCA5A5',
+    fontSize: 12,
+    textAlign: 'center',
+  },
+});
 
 export default App;

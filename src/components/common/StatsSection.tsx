@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -10,8 +10,11 @@ import {
 
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import StatCard from '../card/StatsCard';
+import CustomModal from '../ui/CustomModal';
 
 export type StatsPeriod = 'This Week' | 'This Month' | 'All Time';
+
+const PERIOD_OPTIONS: StatsPeriod[] = ['This Week', 'This Month', 'All Time'];
 
 export interface StatsData {
   calories: number | string;
@@ -27,6 +30,7 @@ interface YourStatsSectionProps {
   stats: StatsData;
   selectedPeriod?: StatsPeriod;
   onPressPeriod?: () => void;
+  onSelectPeriod?: (period: StatsPeriod) => void;
   containerStyle?: ViewStyle;
 }
 
@@ -35,8 +39,24 @@ const StatsSection: React.FC<YourStatsSectionProps> = ({
   stats,
   selectedPeriod = 'This Week',
   onPressPeriod,
+  onSelectPeriod,
   containerStyle,
 }) => {
+  const [modalVisible, setModalVisible] = useState(false);
+
+  const handlePeriodPress = () => {
+    if (onSelectPeriod) {
+      setModalVisible(true);
+      return;
+    }
+    onPressPeriod?.();
+  };
+
+  const handleSelectOption = (period: StatsPeriod) => {
+    setModalVisible(false);
+    onSelectPeriod?.(period);
+  };
+
   return (
     <View style={[styles.section, containerStyle]}>
       {/* Header Row */}
@@ -45,15 +65,12 @@ const StatsSection: React.FC<YourStatsSectionProps> = ({
 
         <TouchableOpacity
           style={styles.filterButton}
-          onPress={onPressPeriod}
-          activeOpacity={0.7}>
+          onPress={handlePeriodPress}
+          activeOpacity={0.7}
+        >
           <Text style={styles.filterText}>{selectedPeriod}</Text>
 
-          <Icon
-            name="chevron-down"
-            size={20}
-            color="#94A3B8"
-          />
+          <Icon name="chevron-down" size={20} color="#94A3B8" />
         </TouchableOpacity>
       </View>
 
@@ -117,6 +134,42 @@ const StatsSection: React.FC<YourStatsSectionProps> = ({
           />
         </View>
       </View>
+
+      <CustomModal
+        visible={modalVisible}
+        title="Select Period"
+        variant="info"
+        onClose={() => setModalVisible(false)}
+        buttons={[{ label: 'Close', variant: 'secondary' }]}
+      >
+        <View style={styles.modalOptionsList}>
+          {PERIOD_OPTIONS.map(option => {
+            const isSelected = option === selectedPeriod;
+            return (
+              <TouchableOpacity
+                key={option}
+                style={[
+                  styles.modalOption,
+                  isSelected && styles.modalOptionActive,
+                ]}
+                onPress={() => handleSelectOption(option)}
+              >
+                <Text
+                  style={[
+                    styles.modalOptionText,
+                    isSelected && styles.modalOptionTextActive,
+                  ]}
+                >
+                  {option}
+                </Text>
+                {isSelected ? (
+                  <Icon name="check" size={18} color="#48B8FF" />
+                ) : null}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </CustomModal>
     </View>
   );
 };
@@ -173,7 +226,36 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
   },
-});
 
+  modalOptionsList: {
+    gap: 8,
+  },
+
+  modalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: '#171F2E',
+  },
+
+  modalOptionActive: {
+    borderWidth: 1,
+    borderColor: '#1E88E5',
+    backgroundColor: '#132238',
+  },
+
+  modalOptionText: {
+    color: '#CBD8EE',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  modalOptionTextActive: {
+    color: '#FFFFFF',
+  },
+});
 
 export default StatsSection;

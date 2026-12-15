@@ -1,40 +1,38 @@
-
-import React, { useRef, useEffect } from 'react';
-
-import {
-  View,
-  Text,
-  StyleSheet,
-} from 'react-native';
-
+import React, { useRef, useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import MapView, {
   PROVIDER_GOOGLE,
   Marker,
   Polyline,
 } from 'react-native-maps';
+import Svg, { Path } from 'react-native-svg';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import { useModal, useWorkouts, useWorkoutTracker } from '@/hooks';
+import { Coordinate } from '@/types/workout';
+import {
+  calculateElevationGain,
+  formatActivityDate,
+  formatDistanceKm,
+  formatDurationClock,
+  formatPace,
+} from '@/utils/formatters';
+import WorkoutDashboard from './WorkoutDashboard';
 
-import Svg, {
-  Path,
-} from 'react-native-svg';
+const calculateBearing = (from: Coordinate, to: Coordinate): number => {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
 
-const routeCoordinates = [
-  { latitude: 23.292435, longitude: 85.258908 },
-  { latitude: 23.293000, longitude: 85.259500 },
-  { latitude: 23.294000, longitude: 85.260500 },
-  { latitude: 23.295000, longitude: 85.261500 },
-  { latitude: 23.296000, longitude: 85.262000 },
-  { latitude: 23.297000, longitude: 85.263000 },
-  { latitude: 23.298000, longitude: 85.264000 },
-  { latitude: 23.299000, longitude: 85.265000 },
-  { latitude: 23.300000, longitude: 85.266000 },
-  { latitude: 23.301000, longitude: 85.267000 },
-  { latitude: 23.302000, longitude: 85.268000 },
-  { latitude: 23.302500, longitude: 85.269000 },
-  { latitude: 23.302000, longitude: 85.270000 },
-  { latitude: 23.301000, longitude: 85.271000 },
-  { latitude: 23.300000, longitude: 85.272000 },
-  { latitude: 23.2994203, longitude: 85.272333 },
-];
+  const lat1 = toRad(from.latitude);
+  const lat2 = toRad(to.latitude);
+  const dLon = toRad(to.longitude - from.longitude);
+
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+};
 
 // Custom Start Marker
 const StartMarker = () => (
@@ -50,10 +48,17 @@ const FinishMarker = () => (
   </View>
 );
 
+// Live Runner Position Marker
+const LiveRunnerMarker = () => (
+  <View style={styles.liveOuter}>
+    <View style={styles.liveInner} />
+  </View>
+);
+
 // Direction Arrow
 const DirectionArrow = () => (
   <View style={styles.arrowContainer}>
-    <Svg width={22} height={22} viewBox="0 0 24 24">
+    <Svg width={18} height={18} viewBox="0 0 24 24">
       <Path
         d="M12 3 L21 21 L12 16 L3 21 Z"
         fill="#FFFFFF"
@@ -68,29 +73,234 @@ const DirectionArrow = () => (
 const MapSection = () => {
   const mapRef = useRef<MapView>(null);
 
-  const startPoint = routeCoordinates[0];
+  const {
+    hasActiveSession,
+    routeCoordinates: liveRoute,
+    currentLocation,
+    distanceKm: liveDistanceKm,
+    elapsedSec: liveElapsedSec,
+    speed: liveSpeed,
+    maxSpeed: liveMaxSpeed,
+    calories: liveCalories,
+    isTracking,
+    isPaused,
+    saving,
+    error,
+    startWorkout,
+    pauseWorkout,
+    resumeWorkout,
+    stopAndSaveWorkout,
+    discardWorkout,
+  } = useWorkoutTracker();
 
-  const endPoint =
-    routeCoordinates[routeCoordinates.length - 1];
+  const { selectedWorkout } = useWorkouts();
+  const { showModal } = useModal();
+  const [isFollowingUser, setIsFollowingUser] = useState(true);
 
+  const displayedRoute = useMemo(() => {
+    if (hasActiveSession) {
+      return liveRoute;
+    }
+    return selectedWorkout?.routePoints ?? [];
+  }, [hasActiveSession, liveRoute, selectedWorkout]);
+
+  const polylineCoordinates = useMemo<Coordinate[]>(() => {
+    return displayedRoute.map(pt => ({
+      latitude: pt.latitude,
+      longitude: pt.longitude,
+    }));
+  }, [displayedRoute]);
+
+  const startPoint = polylineCoordinates[0];
+  const endPoint = polylineCoordinates[polylineCoordinates.length - 1];
+
+  const liveCoordinate = useMemo<Coordinate | undefined>(() => {
+    if (currentLocation) {
+      return {
+        latitude: currentLocation.latitude,
+        longitude: currentLocation.longitude,
+      };
+    }
+    return endPoint;
+  }, [currentLocation, endPoint]);
+
+  const arrowMarkers = useMemo(() => {
+    const arrows: Array<{ coordinate: Coordinate; rotation: number }> = [];
+    for (let i = 1; i < polylineCoordinates.length; i++) {
+      if (i % 3 === 0) {
+        arrows.push({
+          coordinate: polylineCoordinates[i],
+          rotation: calculateBearing(
+            polylineCoordinates[i - 1],
+            polylineCoordinates[i]
+          ),
+        });
+      }
+    }
+    return arrows;
+  }, [polylineCoordinates]);
+
+  const lastFittedKeyRef = useRef<string | null>(null);
+  const currentFitKey = hasActiveSession
+    ? 'active-session'
+    : selectedWorkout?.id ?? 'none';
+
+  // Reset follow mode when starting a new active workout
   useEffect(() => {
-    const timer = setTimeout(() => {
-      mapRef.current?.fitToCoordinates(
-        routeCoordinates,
-        {
-          edgePadding: {
-            top: 80,
-            right: 60,
-            bottom: 80,
-            left: 60,
-          },
-          animated: true,
-        },
-      );
-    }, 500);
+    if (hasActiveSession) {
+      setIsFollowingUser(true);
+    }
+  }, [hasActiveSession]);
 
-    return () => clearTimeout(timer);
-  }, []);
+  // Smoothly follow runner in real time while tracking
+  useEffect(() => {
+    if (!hasActiveSession || !isTracking || isPaused || !isFollowingUser) {
+      return;
+    }
+
+    const target = liveCoordinate;
+    if (!target) {
+      return;
+    }
+
+    mapRef.current?.animateCamera(
+      {
+        center: {
+          latitude: target.latitude,
+          longitude: target.longitude,
+        },
+        zoom: 17,
+      },
+      { duration: 450 }
+    );
+  }, [
+    hasActiveSession,
+    isTracking,
+    isPaused,
+    isFollowingUser,
+    liveCoordinate,
+    polylineCoordinates.length,
+  ]);
+
+  // Fit entire saved route when viewing completed workout history
+  useEffect(() => {
+    if (hasActiveSession || polylineCoordinates.length < 2) {
+      return;
+    }
+
+    if (lastFittedKeyRef.current === currentFitKey) {
+      return;
+    }
+
+    mapRef.current?.fitToCoordinates(polylineCoordinates, {
+      edgePadding: {
+        top: 100,
+        right: 60,
+        bottom: 270,
+        left: 60,
+      },
+      animated: true,
+    });
+
+    lastFittedKeyRef.current = currentFitKey;
+  }, [hasActiveSession, polylineCoordinates, currentFitKey]);
+
+  const handleStart = async () => {
+    lastFittedKeyRef.current = null;
+    setIsFollowingUser(true);
+    await startWorkout('run');
+  };
+
+  const handleRecenter = () => {
+    setIsFollowingUser(true);
+    if (liveCoordinate) {
+      mapRef.current?.animateCamera(
+        {
+          center: liveCoordinate,
+          zoom: 17,
+        },
+        { duration: 400 }
+      );
+    }
+  };
+
+  const handleStopAndSave = async () => {
+    const saved = await stopAndSaveWorkout();
+    if (saved) {
+      showModal({
+        title: 'Workout Saved Offline',
+        message: `${saved.title}: ${formatDistanceKm(saved.distanceMeters)} km in ${formatDurationClock(saved.durationSec)}`,
+        variant: 'success',
+        buttons: [{ label: 'Done', variant: 'primary' }],
+      });
+    }
+  };
+
+  const handleDiscard = () => {
+    showModal({
+      title: 'Discard Workout',
+      message: 'Are you sure you want to discard this active workout?',
+      variant: 'warning',
+      buttons: [
+        { label: 'Keep Running', variant: 'secondary' },
+        {
+          label: 'Discard',
+          variant: 'danger',
+          onPress: () => {
+            discardWorkout();
+          },
+        },
+      ],
+    });
+  };
+
+  const shownDistanceKm = hasActiveSession
+    ? liveDistanceKm
+    : (selectedWorkout?.distanceMeters ?? 0) / 1000;
+
+  const shownDuration = hasActiveSession
+    ? formatDurationClock(liveElapsedSec)
+    : formatDurationClock(selectedWorkout?.durationSec ?? 0);
+
+  const shownSpeedOrPaceLabel = hasActiveSession ? 'CURRENT SPEED' : 'AVG PACE';
+  const shownSpeedOrPaceValue = hasActiveSession
+    ? `${liveSpeed.toFixed(1)} km/h`
+    : formatPace(selectedWorkout?.avgPaceSecPerKm ?? 0, true);
+
+  const shownElevationGainMeters = useMemo(
+    () => calculateElevationGain(displayedRoute),
+    [displayedRoute]
+  );
+
+  const shownMaxSpeed = hasActiveSession
+    ? liveMaxSpeed
+    : selectedWorkout?.maxSpeedKmh ?? 0;
+
+  const shownCalories = hasActiveSession
+    ? liveCalories
+    : selectedWorkout?.calories ?? 0;
+
+  const statusText = hasActiveSession
+    ? isPaused
+      ? 'Workout Paused (Saved Locally)'
+      : 'GPS Tracking Active'
+    : selectedWorkout
+    ? `${formatActivityDate(selectedWorkout.startedAt)} • ${selectedWorkout.title}`
+    : 'Ready to Track Offline';
+
+  const initialRegion = startPoint
+    ? {
+        latitude: startPoint.latitude,
+        longitude: startPoint.longitude,
+        latitudeDelta: 0.008,
+        longitudeDelta: 0.008,
+      }
+    : {
+        latitude: 23.292435,
+        longitude: 85.258908,
+        latitudeDelta: 0.015,
+        longitudeDelta: 0.015,
+      };
 
   return (
     <View style={styles.container}>
@@ -98,56 +308,122 @@ const MapSection = () => {
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}
-        initialRegion={{
-          latitude: 23.2959,
-          longitude: 85.2656,
-          latitudeDelta: 0.015,
-          longitudeDelta: 0.015,
+        initialRegion={initialRegion}
+        onPanDrag={() => {
+          if (hasActiveSession && isFollowingUser) {
+            setIsFollowingUser(false);
+          }
         }}
       >
-        {/* Route Line */}
-        <Polyline
-          coordinates={routeCoordinates}
-          strokeColor="#FC4C02"
-          strokeWidth={6}
-          lineCap="round"
-          lineJoin="round"
-        />
+        {/* Outer Route Casing + Vibrant Inner Polyline */}
+        {polylineCoordinates.length > 1 && (
+          <>
+            <Polyline
+              coordinates={polylineCoordinates}
+              strokeColor="#0F172A"
+              strokeWidth={9}
+              lineCap="round"
+              lineJoin="round"
+              geodesic
+              zIndex={1}
+            />
+            <Polyline
+              coordinates={polylineCoordinates}
+              strokeColor="#FC4C02"
+              strokeWidth={5}
+              lineCap="round"
+              lineJoin="round"
+              geodesic
+              zIndex={2}
+            />
+          </>
+        )}
 
-        {/* Start */}
-        <Marker
-          coordinate={startPoint}
-          anchor={{ x: 0.5, y: 0.5 }}
-          tracksViewChanges={false}
-        >
-          <StartMarker />
-        </Marker>
+        {/* Start Marker */}
+        {startPoint && (
+          <Marker
+            coordinate={startPoint}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
+          >
+            <StartMarker />
+          </Marker>
+        )}
 
-        {/* Finish */}
-        <Marker
-          coordinate={endPoint}
-          anchor={{ x: 0.5, y: 0.5 }}
-          tracksViewChanges={false}
-        >
-          <FinishMarker />
-        </Marker>
+        {/* Live Runner Position Marker */}
+        {hasActiveSession && liveCoordinate && (
+          <Marker
+            coordinate={liveCoordinate}
+            anchor={{ x: 0.5, y: 0.5 }}
+            tracksViewChanges={false}
+            zIndex={5}
+          >
+            <LiveRunnerMarker />
+          </Marker>
+        )}
 
-        {/* Direction Arrows */}
-        {routeCoordinates
-          .filter((_, index) => index % 3 === 0 && index > 0)
-          .map((coordinate, index) => (
+        {/* Finish Marker */}
+        {!hasActiveSession &&
+          polylineCoordinates.length > 1 &&
+          endPoint && (
             <Marker
-              key={`arrow-${index}`}
-              coordinate={coordinate}
+              coordinate={endPoint}
               anchor={{ x: 0.5, y: 0.5 }}
-              flat
-              rotation={0}
               tracksViewChanges={false}
             >
-              <DirectionArrow />
+              <FinishMarker />
             </Marker>
-          ))}
+          )}
+
+        {/* Direction Arrows */}
+        {arrowMarkers.map((arrow, index) => (
+          <Marker
+            key={`arrow-${index}`}
+            coordinate={arrow.coordinate}
+            anchor={{ x: 0.5, y: 0.5 }}
+            flat
+            rotation={arrow.rotation}
+            tracksViewChanges={false}
+          >
+            <DirectionArrow />
+          </Marker>
+        ))}
       </MapView>
+
+      {/* Follow GPS Recenter Button */}
+      {hasActiveSession && !isFollowingUser ? (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handleRecenter}
+          style={styles.recenterButton}
+        >
+          <Ionicons name="locate" size={16} color="#48B8FF" />
+          <Text style={styles.recenterText}>Follow GPS</Text>
+        </TouchableOpacity>
+      ) : null}
+
+      {/* Modern Workout Dashboard */}
+      <WorkoutDashboard
+        statusText={statusText}
+        hasActiveSession={hasActiveSession}
+        isTracking={isTracking}
+        isPaused={isPaused}
+        saving={saving}
+        distanceKm={shownDistanceKm}
+        duration={shownDuration}
+        speedOrPaceLabel={shownSpeedOrPaceLabel}
+        speedOrPaceValue={shownSpeedOrPaceValue}
+        elevationGainMeters={shownElevationGainMeters}
+        maxSpeed={shownMaxSpeed}
+        calories={shownCalories}
+        gpsPointsCount={polylineCoordinates.length}
+        error={error}
+        onStart={handleStart}
+        onPause={pauseWorkout}
+        onResume={resumeWorkout}
+        onStopAndSave={handleStopAndSave}
+        onDiscard={handleDiscard}
+      />
     </View>
   );
 };
@@ -163,7 +439,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     backgroundColor: '#FFFFFF',
     borderWidth: 4,
-    borderColor: '#FC4C02',
+    borderColor: '#00E676',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -172,7 +448,25 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#FC4C02',
+    backgroundColor: '#00E676',
+  },
+
+  liveOuter: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(37, 99, 235, 0.28)',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  liveInner: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#2563EB',
   },
 
   finishMarker: {
@@ -191,14 +485,36 @@ const styles = StyleSheet.create({
   },
 
   arrowContainer: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#FC4C02',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: '#FFFFFF',
+  },
+
+  recenterButton: {
+    position: 'absolute',
+    top: 82,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(13, 19, 34, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(72, 184, 255, 0.45)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    elevation: 8,
+  },
+
+  recenterText: {
+    color: '#F8FAFC',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
 
