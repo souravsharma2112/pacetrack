@@ -10,26 +10,28 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import { NavigationContainer } from '@react-navigation/native';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { Provider } from 'react-redux';
 
 import { COLOR } from '@/theme/color';
 import RootStack from '@/navigation/RootStack';
 import { store } from '@/store';
-import { useAppBootstrap } from '@/hooks';
+import { queryClient } from '@/lib/queryClient';
+import { useAppInitialization } from '@/hooks';
 import GlobalModal from '@/components/common/GlobalModal';
 import SplashScreen from '@/screens/splash/SplashScreen';
 
 const AppContent = () => {
-  const { isReady, bootstrapError } = useAppBootstrap();
+  const { isReady, initializationError } = useAppInitialization();
   const [splashDone, setSplashDone] = useState(false);
 
   return (
     <View style={styles.root}>
       {isReady ? (
         <>
-          {bootstrapError ? (
+          {initializationError ? (
             <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{bootstrapError}</Text>
+              <Text style={styles.errorBannerText}>{initializationError}</Text>
             </View>
           ) : null}
           <NavigationContainer>
@@ -54,23 +56,25 @@ function App() {
 
   return (
     <Provider store={store}>
-      <SafeAreaProvider>
-        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-        <LinearGradient
-          colors={COLOR.backgroundGradient}
-          locations={[0, 0.5, 1]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-          style={{ flex: 1 }}
-        >
-          <SafeAreaView
+      <QueryClientProvider client={queryClient}>
+        <SafeAreaProvider>
+          <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+          <LinearGradient
+            colors={COLOR.backgroundGradient}
+            locations={[0, 0.5, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
             style={{ flex: 1 }}
-            edges={['top', 'bottom', 'left', 'right']}
           >
-            <AppContent />
-          </SafeAreaView>
-        </LinearGradient>
-      </SafeAreaProvider>
+            <SafeAreaView
+              style={{ flex: 1 }}
+              edges={['top', 'bottom', 'left', 'right']}
+            >
+              <AppContent />
+            </SafeAreaView>
+          </LinearGradient>
+        </SafeAreaProvider>
+      </QueryClientProvider>
     </Provider>
   );
 }

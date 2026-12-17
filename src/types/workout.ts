@@ -41,6 +41,7 @@ export interface Workout {
   maxSpeedKmh: number;
   avgPaceSecPerKm: number;
   calories: number;
+  momentImageUri?: string | null;
   routePoints: RoutePoint[];
   status: WorkoutStatus;
   syncStatus: SyncStatus;

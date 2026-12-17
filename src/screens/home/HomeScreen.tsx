@@ -46,7 +46,9 @@ const HomeScreen = () => {
     if (workouts.length > 0) {
       return workouts.slice(0, 5).map(workout => ({
         id: workout.id,
-        image: require('../../assets/icons/map_bg.png'),
+        image: workout.momentImageUri
+          ? { uri: workout.momentImageUri }
+          : require('../../assets/icons/map_bg.png'),
         label: `${formatDistanceKm(workout.distanceMeters)} km · ${workout.title} (${formatDurationCard(workout.durationSec)})`,
       }));
     }
@@ -81,13 +83,12 @@ const HomeScreen = () => {
 
   const handleCameraPress = () => {
     if (workouts.length > 0) {
-      setSelectedWorkout(workouts[0].id);
-      navigation.navigate('Activity', { workoutId: workouts[0].id });
+      navigation.navigate('CaptureMoment', { workoutId: workouts[0].id });
       return;
     }
     showModal({
       title: 'No Activity Yet',
-      message: 'Complete a run first to view and share your activity route.',
+      message: 'Complete a run first to capture a moment with your route and stats.',
       variant: 'info',
       buttons: [{ label: 'Got It', variant: 'primary' }],
     });

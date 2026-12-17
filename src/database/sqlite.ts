@@ -29,6 +29,7 @@ const createTables = async (db: DB): Promise<void> => {
       max_speed_kmh REAL NOT NULL DEFAULT 0,
       avg_pace_sec_per_km REAL NOT NULL DEFAULT 0,
       calories INTEGER NOT NULL DEFAULT 0,
+      moment_image_uri TEXT,
       status TEXT NOT NULL DEFAULT 'completed',
       sync_status TEXT NOT NULL DEFAULT 'pending',
       created_at INTEGER NOT NULL,
@@ -96,6 +97,15 @@ const createTables = async (db: DB): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_sync_queue_status
     ON sync_queue (status, created_at ASC);
   `);
+
+  // Safe migration for existing offline SQLite databases
+  const workoutColumnsRes = await db.execute(`PRAGMA table_info(workouts);`);
+  const hasMomentColumn = workoutColumnsRes.rows.some(
+    col => String(col.name) === 'moment_image_uri'
+  );
+  if (!hasMomentColumn) {
+    await db.execute(`ALTER TABLE workouts ADD COLUMN moment_image_uri TEXT;`);
+  }
 };
 
 export const initDatabase = async (): Promise<DB> => {

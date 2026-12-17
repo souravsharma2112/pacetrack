@@ -23,12 +23,14 @@ export interface WorkoutDashboardProps {
   maxSpeed: number;
   calories: number;
   gpsPointsCount: number;
+  hasSavedWorkout?: boolean;
   error?: string | null;
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
   onStopAndSave: () => void;
   onDiscard: () => void;
+  onCaptureMoment?: () => void;
 }
 
 const WorkoutDashboard: React.FC<WorkoutDashboardProps> = ({
@@ -45,12 +47,14 @@ const WorkoutDashboard: React.FC<WorkoutDashboardProps> = ({
   maxSpeed,
   calories,
   gpsPointsCount,
+  hasSavedWorkout = false,
   error,
   onStart,
   onPause,
   onResume,
   onStopAndSave,
   onDiscard,
+  onCaptureMoment,
 }) => {
   const statusDotColor = hasActiveSession
     ? isPaused
@@ -227,6 +231,35 @@ const WorkoutDashboard: React.FC<WorkoutDashboardProps> = ({
               <Text style={styles.gradientButtonText}>
                 {saving ? 'Saving...' : 'Stop & Save'}
               </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
+      ) : hasSavedWorkout && onCaptureMoment ? (
+        <View style={styles.buttonRow}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={onCaptureMoment}
+            style={[styles.secondaryActionButton, styles.momentButton]}
+          >
+            <Icon name="camera-outline" size={18} color="#7CC4FF" />
+            <Text style={[styles.secondaryActionText, styles.momentText]}>
+              Capture Moment
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={onStart}
+            style={styles.primaryActionWrapper}
+          >
+            <LinearGradient
+              colors={['#5B8CFF', '#3563E9', '#2146C7']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.gradientButton}
+            >
+              <Icon name="play-circle-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.gradientButtonText}>New Workout</Text>
             </LinearGradient>
           </TouchableOpacity>
         </View>
@@ -462,6 +495,13 @@ const styles = StyleSheet.create({
   },
   resumeText: {
     color: '#6EE7B7',
+  },
+  momentButton: {
+    backgroundColor: 'rgba(30, 136, 229, 0.16)',
+    borderColor: 'rgba(72, 184, 255, 0.4)',
+  },
+  momentText: {
+    color: '#7CC4FF',
   },
   primaryActionWrapper: {
     flex: 1,

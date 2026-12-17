@@ -3,6 +3,8 @@ import workoutReducer, {
   appendRoutePointToSession,
   buildCompletedWorkoutFromSession,
   clearActiveSession,
+  saveCompletedWorkout,
+  saveWorkoutMoment,
   setActiveTrackingPaused,
   setCurrentGPSLocation,
   startActiveSession,
@@ -227,5 +229,48 @@ describe('Redux store slices', () => {
 
     testStore.dispatch(closeModal());
     expect(testStore.getState().ui.modal).toBeNull();
+  });
+
+  test('attaches momentImageUri to completed workout in Redux state', () => {
+    const testStore = createTestStore();
+    const completedWorkout = {
+      id: 'wk_moment_1',
+      title: 'Evening Run',
+      activityType: 'run' as const,
+      startedAt: 1700000000000,
+      endedAt: 1700001800000,
+      durationSec: 1800,
+      distanceMeters: 5000,
+      avgSpeedKmh: 10,
+      maxSpeedKmh: 12,
+      avgPaceSecPerKm: 360,
+      calories: 363,
+      momentImageUri: null,
+      routePoints: [],
+      status: 'completed' as const,
+      syncStatus: 'pending' as const,
+      createdAt: 1700000000000,
+      updatedAt: 1700001800000,
+    };
+
+    testStore.dispatch(
+      saveCompletedWorkout.fulfilled(completedWorkout, 'req1', completedWorkout)
+    );
+    expect(testStore.getState().workout.workouts[0]?.momentImageUri).toBeNull();
+
+    const updatedWorkout = {
+      ...completedWorkout,
+      momentImageUri: 'file:///tmp/moment_1.jpg',
+    };
+    testStore.dispatch(
+      saveWorkoutMoment.fulfilled(updatedWorkout, 'req2', {
+        workoutId: completedWorkout.id,
+        momentImageUri: 'file:///tmp/moment_1.jpg',
+      })
+    );
+
+    expect(testStore.getState().workout.workouts[0]?.momentImageUri).toBe(
+      'file:///tmp/moment_1.jpg'
+    );
   });
 });

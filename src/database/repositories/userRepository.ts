@@ -2,10 +2,14 @@ import { initDatabase } from '@/database/sqlite';
 import { enqueueSyncItemInTx } from '@/database/repositories/syncQueueRepository';
 import { UserProfile } from '@/types/workout';
 
+// Single-user offline identifier used until remote authentication is attached
 const DEFAULT_PROFILE_ID = 'local_user';
 
 type ProfileRow = Record<string, unknown>;
 
+/**
+ * Maps a raw SQLite row from `user_profile` into a typed `UserProfile`.
+ */
 const mapProfileRow = (row: ProfileRow): UserProfile => ({
   id: String(row.id),
   name: String(row.name),
@@ -15,7 +19,13 @@ const mapProfileRow = (row: ProfileRow): UserProfile => ({
   updatedAt: Number(row.updated_at),
 });
 
+/**
+ * Repository for reading and updating the offline-first `user_profile` record.
+ */
 export const userRepository = {
+  /**
+   * Loads the local user profile from SQLite, seeding a default profile on first launch.
+   */
   async getOrCreateProfile(): Promise<UserProfile> {
     const db = await initDatabase();
     const res = await db.execute(
@@ -53,6 +63,9 @@ export const userRepository = {
     return defaultProfile;
   },
 
+  /**
+   * Persists partial profile changes in SQLite and queues an outbox upsert atomically.
+   */
   async updateProfile(
     updates: Partial<Pick<UserProfile, 'name' | 'subtitle' | 'weightKg' | 'dailyGoalKm'>>
   ): Promise<UserProfile> {
@@ -79,6 +92,7 @@ export const userRepository = {
         ]
       );
 
+      // Record profile update in the offline sync queue for future backend reconciliation
       await enqueueSyncItemInTx(tx, {
         entityType: 'profile',
         entityId: nextProfile.id,

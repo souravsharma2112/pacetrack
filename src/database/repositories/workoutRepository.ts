@@ -18,6 +18,9 @@ import {
 
 type RowRecord = Record<string, unknown>;
 
+/**
+ * Maps a raw SQLite row from `workouts` and its ordered `routePoints` into a `Workout`.
+ */
 const mapWorkoutRow = (
   row: RowRecord,
   routePoints: RoutePoint[] = []
@@ -33,6 +36,8 @@ const mapWorkoutRow = (
   maxSpeedKmh: Number(row.max_speed_kmh ?? 0),
   avgPaceSecPerKm: Number(row.avg_pace_sec_per_km ?? 0),
   calories: Number(row.calories ?? 0),
+  momentImageUri:
+    row.moment_image_uri != null ? String(row.moment_image_uri) : null,
   routePoints,
   status: (row.status as WorkoutStatus) ?? 'completed',
   syncStatus: (row.sync_status as SyncStatus) ?? 'pending',
@@ -40,6 +45,9 @@ const mapWorkoutRow = (
   updatedAt: Number(row.updated_at),
 });
 
+/**
+ * Maps a raw SQLite row from `route_points` into a typed `RoutePoint`.
+ */
 const mapRoutePointRow = (row: RowRecord): RoutePoint => ({
   id: row.id != null ? Number(row.id) : undefined,
   workoutId: String(row.workout_id),
@@ -52,6 +60,10 @@ const mapRoutePointRow = (row: RowRecord): RoutePoint => ({
   sequence: Number(row.sequence ?? 0),
 });
 
+/**
+ * Hydrates `route_points` for a list of workout rows in a single `IN (...)` query
+ * to avoid N+1 SQLite round-trips.
+ */
 const attachRoutePointsToWorkouts = async (
   workoutRows: RowRecord[]
 ): Promise<Workout[]> => {
@@ -70,6 +82,7 @@ const attachRoutePointsToWorkouts = async (
     ids
   );
 
+  // Group points by workout_id in memory while preserving ascending sequence order
   const groupedPoints = new Map<string, RoutePoint[]>();
   for (const pointRow of pointsRes.rows) {
     const point = mapRoutePointRow(pointRow);
@@ -86,7 +99,15 @@ const attachRoutePointsToWorkouts = async (
   );
 };
 
+/**
+ * Repository for offline-first workout persistence, incremental GPS logging,
+ * crash recovery, moment attachment, and SQLite-level stats aggregations.
+ */
 export const workoutRepository = {
+  /**
+   * Inserts a draft `in_progress` workout row when tracking starts so interrupted
+   * runs can be recovered if the app is killed mid-session.
+   */
   async createInProgressWorkout(workout: Workout): Promise<void> {
     const db = await initDatabase();
     await db.transaction(async tx => {
@@ -117,6 +138,10 @@ export const workoutRepository = {
     });
   },
 
+  /**
+   * Incrementally appends a validated GPS point and updates live workout totals
+   * inside one transaction during an active run.
+   */
   async appendRoutePointAndUpdateProgress(params: {
     workoutId: string;
     point: RoutePoint;
@@ -165,6 +190,10 @@ export const workoutRepository = {
     });
   },
 
+  /**
+   * Finalizes a workout as `completed`, rewrites its canonical ordered `route_points`,
+   * and enqueues an outbox `upsert` item in `sync_queue`.
+   */
   async completeWorkout(workout: Workout): Promise<Workout> {
     const db = await initDatabase();
     const now = Date.now();
@@ -181,8 +210,8 @@ export const workoutRepository = {
         `INSERT OR REPLACE INTO workouts (
           id, title, activity_type, started_at, ended_at, duration_sec,
           distance_meters, avg_speed_kmh, max_speed_kmh, avg_pace_sec_per_km,
-          calories, status, sync_status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          calories, moment_image_uri, status, sync_status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           completedWorkout.id,
           completedWorkout.title,
@@ -195,6 +224,7 @@ export const workoutRepository = {
           completedWorkout.maxSpeedKmh,
           completedWorkout.avgPaceSecPerKm,
           completedWorkout.calories,
+          completedWorkout.momentImageUri ?? null,
           'completed',
           'pending',
           completedWorkout.createdAt,
@@ -202,7 +232,7 @@ export const workoutRepository = {
         ]
       );
 
-      // Ensure route_points table accurately matches final route points
+      // Replace route points so sequence indices match the finalized workout array
       await tx.execute(`DELETE FROM route_points WHERE workout_id = ?`, [
         completedWorkout.id,
       ]);
@@ -237,6 +267,9 @@ export const workoutRepository = {
     return completedWorkout;
   },
 
+  /**
+   * Fetches completed workouts ordered newest first, hydrated with their route points.
+   */
   async getAllCompletedWorkouts(limit = 50): Promise<Workout[]> {
     const db = await initDatabase();
     const res = await db.execute(
@@ -249,6 +282,9 @@ export const workoutRepository = {
     return attachRoutePointsToWorkouts(res.rows);
   },
 
+  /**
+   * Fetches a single workout and its route points by ID, or `null` if not found.
+   */
   async getWorkoutById(id: string): Promise<Workout | null> {
     const db = await initDatabase();
     const res = await db.execute(
@@ -262,6 +298,9 @@ export const workoutRepository = {
     return workouts[0] ?? null;
   },
 
+  /**
+   * Finds the most recent unfinished (`in_progress` or `paused`) workout for crash recovery.
+   */
   async getLatestInProgressWorkout(): Promise<Workout | null> {
     const db = await initDatabase();
     const res = await db.execute(
@@ -277,6 +316,38 @@ export const workoutRepository = {
     return workouts[0] ?? null;
   },
 
+  /**
+   * Saves a captured moment image URI on a workout and queues a sync update.
+   */
+  async attachMomentToWorkout(
+    workoutId: string,
+    momentImageUri: string
+  ): Promise<Workout | null> {
+    const db = await initDatabase();
+    const now = Date.now();
+
+    await db.transaction(async tx => {
+      await tx.execute(
+        `UPDATE workouts
+         SET moment_image_uri = ?, sync_status = 'pending', updated_at = ?
+         WHERE id = ?`,
+        [momentImageUri, now, workoutId]
+      );
+
+      await enqueueSyncItemInTx(tx, {
+        entityType: 'workout',
+        entityId: workoutId,
+        action: 'upsert',
+        payload: { id: workoutId, momentImageUri, updatedAt: now },
+      });
+    });
+
+    return this.getWorkoutById(workoutId);
+  },
+
+  /**
+   * Permanently removes an uncompleted/discarded workout without queueing a remote delete.
+   */
   async discardWorkout(id: string): Promise<void> {
     const db = await initDatabase();
     await db.transaction(async tx => {
@@ -285,6 +356,9 @@ export const workoutRepository = {
     });
   },
 
+  /**
+   * Deletes a completed workout and its route points, and enqueues a `delete` sync event.
+   */
   async deleteWorkout(id: string): Promise<void> {
     const db = await initDatabase();
     await db.transaction(async tx => {
@@ -299,6 +373,10 @@ export const workoutRepository = {
     });
   },
 
+  /**
+   * Aggregates completed workout metrics (`calories`, `duration`, `distance`, `count`)
+   * directly in SQLite for the requested time period.
+   */
   async getStatsByPeriod(period: StatsPeriod): Promise<StatsSummary> {
     const db = await initDatabase();
     const startTs = getPeriodStartTimestamp(period);
@@ -344,6 +422,9 @@ export const workoutRepository = {
     };
   },
 
+  /**
+   * Aggregates today's completed workouts for the Home screen summary card.
+   */
   async getTodaySummary(): Promise<TodayRunSummary> {
     const db = await initDatabase();
     const todayStart = getTodayStartTimestamp();

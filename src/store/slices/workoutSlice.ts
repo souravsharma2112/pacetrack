@@ -103,6 +103,13 @@ export const discardWorkoutById = createAsyncThunk<string, string>(
   }
 );
 
+export const saveWorkoutMoment = createAsyncThunk<
+  Workout | null,
+  { workoutId: string; momentImageUri: string }
+>('workout/saveMoment', async ({ workoutId, momentImageUri }) => {
+  return workoutRepository.attachMomentToWorkout(workoutId, momentImageUri);
+});
+
 const workoutSlice = createSlice({
   name: 'workout',
   initialState,
@@ -327,6 +334,13 @@ const workoutSlice = createSlice({
       .addCase(discardWorkoutById.fulfilled, state => {
         state.activeSession = null;
         state.recoverableWorkout = null;
+      })
+      .addCase(saveWorkoutMoment.fulfilled, (state, action) => {
+        const updated = action.payload;
+        if (!updated) return;
+        state.workouts = state.workouts.map(w =>
+          w.id === updated.id ? updated : w
+        );
       });
   },
 });

@@ -5,6 +5,7 @@ import {
   discardWorkoutById,
   fetchTodaySummary,
   fetchWorkouts,
+  saveWorkoutMoment,
   selectWorkout,
 } from '@/store/slices/workoutSlice';
 import { fetchStatsSummary } from '@/store/slices/statsSlice';
@@ -61,6 +62,17 @@ export const useWorkouts = () => {
     [dispatch]
   );
 
+  const attachWorkoutMoment = useCallback(
+    async (workoutId: string, momentImageUri: string) => {
+      const updated = await dispatch(
+        saveWorkoutMoment({ workoutId, momentImageUri })
+      ).unwrap();
+      await dispatch(refreshSyncStatus());
+      return updated;
+    },
+    [dispatch]
+  );
+
   return {
     workouts,
     selectedWorkout,
@@ -72,5 +84,6 @@ export const useWorkouts = () => {
     setSelectedWorkout,
     deleteWorkout,
     discardRecoverableWorkout,
+    attachWorkoutMoment,
   };
 };

@@ -7,6 +7,9 @@ import MapView, {
 } from 'react-native-maps';
 import Svg, { Path } from 'react-native-svg';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '@/navigation/RootStack';
 import { useModal, useWorkouts, useWorkoutTracker } from '@/hooks';
 import { Coordinate } from '@/types/workout';
 import {
@@ -72,6 +75,8 @@ const DirectionArrow = () => (
 
 const MapSection = () => {
   const mapRef = useRef<MapView>(null);
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const {
     hasActiveSession,
@@ -231,9 +236,22 @@ const MapSection = () => {
         title: 'Workout Saved Offline',
         message: `${saved.title}: ${formatDistanceKm(saved.distanceMeters)} km in ${formatDurationClock(saved.durationSec)}`,
         variant: 'success',
-        buttons: [{ label: 'Done', variant: 'primary' }],
+        buttons: [
+          { label: 'Done', variant: 'secondary' },
+          {
+            label: 'Capture Moment',
+            variant: 'primary',
+            onPress: () =>
+              navigation.navigate('CaptureMoment', { workoutId: saved.id }),
+          },
+        ],
       });
     }
+  };
+
+  const handleCaptureMoment = () => {
+    if (!selectedWorkout) return;
+    navigation.navigate('CaptureMoment', { workoutId: selectedWorkout.id });
   };
 
   const handleDiscard = () => {
@@ -417,12 +435,14 @@ const MapSection = () => {
         maxSpeed={shownMaxSpeed}
         calories={shownCalories}
         gpsPointsCount={polylineCoordinates.length}
+        hasSavedWorkout={Boolean(selectedWorkout)}
         error={error}
         onStart={handleStart}
         onPause={pauseWorkout}
         onResume={resumeWorkout}
         onStopAndSave={handleStopAndSave}
         onDiscard={handleDiscard}
+        onCaptureMoment={handleCaptureMoment}
       />
     </View>
   );

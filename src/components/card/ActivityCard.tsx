@@ -16,8 +16,10 @@ interface ActivityCardProps {
   duration?: string;
   pace?: string;
   routePoints?: Coordinate[];
+  hasMoment?: boolean;
   onPress?: () => void;
   onLongPress?: () => void;
+  onCaptureMomentPress?: () => void;
 }
 
 const DEFAULT_PATH = 'M5 29 L12 25 L16 14 L25 17 L30 7 L38 11';
@@ -83,8 +85,10 @@ const ActivityCard = ({
   duration = '28:12 min',
   pace = '5:25 /km',
   routePoints,
+  hasMoment = false,
   onPress,
   onLongPress,
+  onCaptureMomentPress,
 }: ActivityCardProps) => {
   const thumbnail = useMemo(() => buildThumbnailSvg(routePoints), [routePoints]);
 
@@ -126,7 +130,25 @@ const ActivityCard = ({
             {date} • {activity}
           </Text>
 
-          <Icon name="chevron-right" size={19} color="#7F899B" />
+          <View style={styles.headerActions}>
+            {onCaptureMomentPress ? (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={onCaptureMomentPress}
+                style={[
+                  styles.momentBtn,
+                  hasMoment && styles.momentBtnSaved,
+                ]}
+              >
+                <Icon
+                  name={hasMoment ? 'camera-check' : 'camera-plus-outline'}
+                  size={14}
+                  color={hasMoment ? '#00E676' : '#48B8FF'}
+                />
+              </TouchableOpacity>
+            ) : null}
+            <Icon name="chevron-right" size={19} color="#7F899B" />
+          </View>
         </View>
 
         <View style={styles.statsRow}>
@@ -182,6 +204,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 5,
+  },
+
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  momentBtn: {
+    width: 26,
+    height: 22,
+    borderRadius: 7,
+    backgroundColor: 'rgba(72, 184, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(72, 184, 255, 0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  momentBtnSaved: {
+    backgroundColor: 'rgba(0, 230, 118, 0.12)',
+    borderColor: 'rgba(0, 230, 118, 0.35)',
   },
 
   subtitle: {

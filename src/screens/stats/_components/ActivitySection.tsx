@@ -44,6 +44,10 @@ const ActivitySection = () => {
     navigation.navigate('Activity', { workoutId: workout.id });
   };
 
+  const handleCaptureMoment = (workout: Workout) => {
+    navigation.navigate('CaptureMoment', { workoutId: workout.id });
+  };
+
   const handleDeletePrompt = (workout: Workout) => {
     showModal({
       title: 'Delete Activity',
@@ -83,8 +87,10 @@ const ActivitySection = () => {
             duration={formatDurationCard(item.durationSec)}
             pace={formatPace(item.avgPaceSecPerKm, true)}
             routePoints={item.routePoints}
+            hasMoment={Boolean(item.momentImageUri)}
             onPress={() => handleSelectWorkout(item)}
             onLongPress={() => handleDeletePrompt(item)}
+            onCaptureMomentPress={() => handleCaptureMoment(item)}
           />
         )}
         keyExtractor={item => item.id}

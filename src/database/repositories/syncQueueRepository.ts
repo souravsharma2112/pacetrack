@@ -10,6 +10,9 @@ import { Transaction } from '@op-engineering/op-sqlite';
 
 type SyncRow = Record<string, unknown>;
 
+/**
+ * Maps a raw SQLite row from `sync_queue` into a typed `SyncQueueItem`.
+ */
 const mapSyncRow = (row: SyncRow): SyncQueueItem => ({
   id: String(row.id),
   entityType: row.entity_type as SyncEntityType,
@@ -23,6 +26,10 @@ const mapSyncRow = (row: SyncRow): SyncQueueItem => ({
   updatedAt: Number(row.updated_at),
 });
 
+/**
+ * Enqueues an offline mutation inside an existing SQLite write transaction so
+ * local persistence and outbox tracking commit or roll back atomically.
+ */
 export const enqueueSyncItemInTx = async (
   tx: Transaction,
   params: {
@@ -35,7 +42,7 @@ export const enqueueSyncItemInTx = async (
   const now = Date.now();
   const id = generateId('sync');
 
-  // Coalesce pending operations for the same entity so offline queue stays compact
+  // Coalesce pending operations for the same entity so the offline queue stays compact
   await tx.execute(
     `DELETE FROM sync_queue WHERE entity_type = ? AND entity_id = ? AND status = 'pending'`,
     [params.entityType, params.entityId]
@@ -57,7 +64,13 @@ export const enqueueSyncItemInTx = async (
   );
 };
 
+/**
+ * Repository for managing the offline-first `sync_queue` outbox table.
+ */
 export const syncQueueRepository = {
+  /**
+   * Returns all queued mutations awaiting sync (including previous failures), oldest first.
+   */
   async getPendingItems(): Promise<SyncQueueItem[]> {
     const db = await initDatabase();
     const res = await db.execute(
@@ -66,6 +79,9 @@ export const syncQueueRepository = {
     return res.rows.map(mapSyncRow);
   },
 
+  /**
+   * Returns the total count of unsynced (`pending` or `failed`) items for UI badges.
+   */
   async getPendingCount(): Promise<number> {
     const db = await initDatabase();
     const res = await db.execute(
@@ -74,6 +90,9 @@ export const syncQueueRepository = {
     return Number(res.rows[0]?.total ?? 0);
   },
 
+  /**
+   * Marks a queued outbox item as successfully synced with the remote backend.
+   */
   async markItemSynced(id: string): Promise<void> {
     const db = await initDatabase();
     await db.execute(
@@ -82,6 +101,9 @@ export const syncQueueRepository = {
     );
   },
 
+  /**
+   * Records a sync failure, increments retry count, and stores the latest error message.
+   */
   async markItemFailed(id: string, errorMessage: string): Promise<void> {
     const db = await initDatabase();
     await db.execute(
@@ -92,6 +114,9 @@ export const syncQueueRepository = {
     );
   },
 
+  /**
+   * Purges already-synced entries from `sync_queue` to keep the table lightweight.
+   */
   async clearSyncedItems(): Promise<void> {
     const db = await initDatabase();
     await db.execute(`DELETE FROM sync_queue WHERE status = 'synced'`);
